@@ -1,5 +1,16 @@
-import React from 'react';
-import { SafeAreaView, StyleSheet, Switch, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  SafeAreaView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { signOut } from 'firebase/auth';
+import { auth } from '../services/firebase';
 
 interface Props {
   koyuTema: boolean;
@@ -14,6 +25,44 @@ export const AyarlarScreen: React.FC<Props> = ({
   hatirlaticiAktif,
   onHatirlaticiDegistir,
 }) => {
+  const [cikisYapiliyor, setCikisYapiliyor] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Çıkış Yap',
+      'Hesabınızdan çıkış yapmak istediğinize emin misiniz?',
+      [
+        { text: 'İptal', style: 'cancel' },
+        {
+          text: 'Çıkış Yap',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setCikisYapiliyor(true);
+              await signOut(auth);
+            } catch (error) {
+              console.error('Çıkış hatası:', error);
+              if (mountedRef.current) {
+                Alert.alert('Hata', 'Çıkış yapılırken bir sorun oluştu.');
+              }
+            } finally {
+              if (mountedRef.current) {
+                setCikisYapiliyor(false);
+              }
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={[styles.container, koyuTema && styles.darkBg]}>
       <Text style={[styles.title, koyuTema && styles.lightText]}>Uygulama Ayarları</Text>
@@ -36,6 +85,18 @@ export const AyarlarScreen: React.FC<Props> = ({
           Öğrenci: Nevin Bingöl (250408021)
         </Text>
       </View>
+
+      <TouchableOpacity
+        style={[styles.logoutButton, cikisYapiliyor && styles.logoutButtonDisabled]}
+        onPress={handleLogout}
+        disabled={cikisYapiliyor}
+      >
+        {cikisYapiliyor ? (
+          <ActivityIndicator color="#ffffff" />
+        ) : (
+          <Text style={styles.logoutText}>Çıkış Yap</Text>
+        )}
+      </TouchableOpacity>
     </SafeAreaView>
   );
 };
@@ -67,4 +128,20 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   infoText: { fontSize: 14, color: '#475569' },
-});
+  logoutButton: {
+    backgroundColor: '#dc2626',
+    padding: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  logoutButtonDisabled: {
+    opacity: 0.65,
+  },
+  logoutText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+}) ;

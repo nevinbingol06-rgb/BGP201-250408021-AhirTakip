@@ -23,6 +23,15 @@ export interface Hayvan {
   notlar: string;
 }
 
+export interface HavaDurumuBilgisi {
+  bolgeAdi: string;
+  sicaklikC: number;
+  ruzgarKmh: number;
+  havaKodu: number;
+  durumAciklamasi: string;
+  guncellemeSaati: string;
+}
+
 export type AnaSekmeParamListesi = {
   HayvanlarSekmesi: undefined;
   AsiTakibiSekmesi: undefined;

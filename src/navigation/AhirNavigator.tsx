@@ -1,9 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { BASLANGIC_ASILAR, BASLANGIC_HAYVANLAR } from '../data/ahirVerileri';
-import { AnaSekmeParamListesi, AsiKaydi, Hayvan, KokStackParamListesi, SaglikDurumu } from '../types/ahir';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { auth } from '../services/firebase';
+import {
+  asiTamamlandiDegistir,
+  baslangicVerileriniYukle,
+  hayvanDurumuGuncelle,
+  hayvanEkle,
+} from '../services/firestoreService';
+import GirisScreen from '../screens/GirisScreen';
+import {
+  AnaSekmeParamListesi,
+  AsiKaydi,
+  Hayvan,
+  KokStackParamListesi,
+  SaglikDurumu,
+} from '../types/ahir';
 import { HayvanListesiScreen } from '../screens/HayvanListesiScreen';
 import { HayvanDetayScreen } from '../screens/HayvanDetayScreen';
 import { AsiTakibiScreen } from '../screens/AsiTakibiScreen';
@@ -14,22 +29,91 @@ const Stack = createNativeStackNavigator<KokStackParamListesi>();
 const Tab = createBottomTabNavigator<AnaSekmeParamListesi>();
 
 export const AhirNavigator: React.FC = () => {
-  const [hayvanlar, setHayvanlar] = useState<Hayvan[]>(BASLANGIC_HAYVANLAR);
-  const [asilar, setAsilar] = useState<AsiKaydi[]>(BASLANGIC_ASILAR);
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [dataLoading, setDataLoading] = useState<boolean>(false);
+
+  const [hayvanlar, setHayvanlar] = useState<Hayvan[]>([]);
+  const [asilar, setAsilar] = useState<AsiKaydi[]>([]);
   const [koyuTema, setKoyuTema] = useState<boolean>(false);
   const [hatirlaticiAktif, setHatirlaticiAktif] = useState<boolean>(true);
 
-  const handleDurumGuncelle = (hayvanId: string, yeniDurum: SaglikDurumu) => {
-    setHayvanlar((prev) =>
-      prev.map((h) => (h.id === hayvanId ? { ...h, durum: yeniDurum } : h))
-    );
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      setAuthLoading(false);
+
+      if (!currentUser) {
+        setHayvanlar([]);
+        setAsilar([]);
+        setDataLoading(false);
+        return;
+      }
+
+      setDataLoading(true);
+      try {
+        const veriler = await baslangicVerileriniYukle(currentUser.uid);
+        setHayvanlar(veriler.hayvanlar);
+        setAsilar(veriler.asilar);
+      } catch {
+        Alert.alert('Hata', 'Veriler buluttan yüklenirken bir sorun oluştu.');
+      } finally {
+        setDataLoading(false);
+      }
+    });
+
+    return unsubscribe;
+  }, []);
+
+  const handleHayvanEkle = async (yeniHayvan: Omit<Hayvan, 'id'>) => {
+    if (!user) return;
+    try {
+      const kaydedilen = await hayvanEkle(user.uid, yeniHayvan);
+      setHayvanlar((prev) => [kaydedilen, ...prev]);
+    } catch {
+      Alert.alert('Hata', 'Hayvan kaydı eklenemedi.');
+    }
   };
 
-  const handleAsiDegistir = (asiId: string) => {
-    setAsilar((prev) =>
-      prev.map((a) => (a.id === asiId ? { ...a, tamamlandi: !a.tamamlandi } : a))
-    );
+  const handleDurumGuncelle = async (hayvanId: string, yeniDurum: SaglikDurumu) => {
+    if (!user) return;
+    try {
+      await hayvanDurumuGuncelle(user.uid, hayvanId, yeniDurum);
+      setHayvanlar((prev) =>
+        prev.map((h) => (h.id === hayvanId ? { ...h, durum: yeniDurum } : h))
+      );
+    } catch {
+      Alert.alert('Hata', 'Sağlık durumu güncellenemedi.');
+    }
   };
+
+  const handleAsiDegistir = async (asiId: string) => {
+    if (!user) return;
+    const mevcutAsi = asilar.find((a) => a.id === asiId);
+    if (!mevcutAsi) return;
+
+    const yeniDurum = !mevcutAsi.tamamlandi;
+    try {
+      await asiTamamlandiDegistir(user.uid, asiId, yeniDurum);
+      setAsilar((prev) =>
+        prev.map((a) => (a.id === asiId ? { ...a, tamamlandi: yeniDurum } : a))
+      );
+    } catch {
+      Alert.alert('Hata', 'Aşı durumu güncellenemedi.');
+    }
+  };
+
+  if (authLoading || (user && dataLoading)) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#0f766e" />
+      </View>
+    );
+  }
+
+  if (!user) {
+    return <GirisScreen />;
+  }
 
   const Sekmeler = () => (
     <Tab.Navigator
@@ -42,9 +126,15 @@ export const AhirNavigator: React.FC = () => {
           borderTopColor: koyuTema ? '#334155' : '#e2e8f0',
         },
       }}
-    >b
+    >
       <Tab.Screen name="HayvanlarSekmesi" options={{ title: 'Hayvanlar' }}>
-        {() => <HayvanListesiScreen hayvanlar={hayvanlar} koyuTema={koyuTema} />}
+        {() => (
+          <HayvanListesiScreen
+            hayvanlar={hayvanlar}
+            onHayvanEkle={handleHayvanEkle}
+            koyuTema={koyuTema}
+          />
+        )}
       </Tab.Screen>
       <Tab.Screen name="AsiTakibiSekmesi" options={{ title: 'Aşı Takibi' }}>
         {() => (
@@ -95,3 +185,12 @@ export const AhirNavigator: React.FC = () => {
     </NavigationContainer>
   );
 };
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#F4F6F8',
+  },
+}); 
