@@ -7,7 +7,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { BASLANGIC_ASILAR, BASLANGIC_HAYVANLAR } from '../data/ahirVerileri';
-import { AsiKaydi, Hayvan, SaglikDurumu } from '../types/ahir';
+import { AsiKaydi, Hayvan, SaglikDurumu, SutKaydi, SutOzeti } from '../types/ahir';
 import { db } from './firebase';
 
 function hayvanlarCollection(userId: string) {
@@ -18,6 +18,114 @@ function asilarCollection(userId: string) {
   return collection(db, 'users', userId, 'asilar');
 }
 
+export function bugununTarihAnahtari(date: Date = new Date()): string {
+  const yil = date.getFullYear();
+  const ay = String(date.getMonth() + 1).padStart(2, '0');
+  const gun = String(date.getDate()).padStart(2, '0');
+  return `${yil}-${ay}-${gun}`;
+}
+
+function tarihAnahtariniGosterimeCevir(tarihStr: string): string {
+  const parcalar = tarihStr.split('-');
+  if (parcalar.length !== 3) return tarihStr;
+  return `${parcalar[2]}.${parcalar[1]}.${parcalar[0]}`;
+}
+
+function gunFarkiHesapla(tarihStr: string, bugun: Date): number {
+  const [yil, ay, gun] = tarihStr.split('-').map(Number);
+  if (!yil || !ay || !gun) return Number.POSITIVE_INFINITY;
+  const kayitTarihi = new Date(yil, ay - 1, gun);
+  const bugunSifir = new Date(bugun.getFullYear(), bugun.getMonth(), bugun.getDate());
+  const msFark = bugunSifir.getTime() - kayitTarihi.getTime();
+  return Math.floor(msFark / (1000 * 60 * 60 * 24));
+}
+
+function yuzdeDegisimHesapla(simdikiToplam: number, oncekiToplam: number): number | null {
+  if (oncekiToplam <= 0) return null;
+  const fark = ((simdikiToplam - oncekiToplam) / oncekiToplam) * 100;
+  return Number(fark.toFixed(1));
+}
+
+export function sutVerimiOzetiHesapla(
+  hayvan: Hayvan,
+  referansTarih: Date = new Date()
+): SutOzeti {
+  const kayitlar = hayvan.sutKayitlari ?? [];
+  const bugunAnahtar = bugununTarihAnahtari(referansTarih);
+  const aktifAyPrefix = `${referansTarih.getFullYear()}-${String(
+    referansTarih.getMonth() + 1
+  ).padStart(2, '0')}-`;
+
+  const bugunkuKayit = kayitlar.find((k) => k.tarih === bugunAnahtar);
+  const siraliKayitlar = [...kayitlar].sort((a, b) => b.tarih.localeCompare(a.tarih));
+  const gunlukLitre = bugunkuKayit
+    ? bugunkuKayit.litre
+    : siraliKayitlar[0]?.litre ?? 0;
+
+  // Ayın en çok süt verdiği gün
+  let enCokGunTarih: string | null = null;
+  let enCokGunLitre = 0;
+
+  for (const k of kayitlar) {
+    if (k.tarih.startsWith(aktifAyPrefix) && k.litre > enCokGunLitre) {
+      enCokGunLitre = k.litre;
+      enCokGunTarih = tarihAnahtariniGosterimeCevir(k.tarih);
+    }
+  }
+
+  // Haftalık kıyas: son 7 gün (0..6) vs önceki 7 gün (7..13)
+  let buHaftaToplam = 0;
+  let oncekiHaftaToplam = 0;
+
+  // Aylık kıyas: son 30 gün (0..29) vs önceki 30 gün (30..59)
+  let buAyToplam = 0;
+  let oncekiAyToplam = 0;
+
+  for (const k of kayitlar) {
+    const gunFarki = gunFarkiHesapla(k.tarih, referansTarih);
+    if (gunFarki >= 0 && gunFarki < 7) {
+      buHaftaToplam += k.litre;
+    } else if (gunFarki >= 7 && gunFarki < 14) {
+      oncekiHaftaToplam += k.litre;
+    }
+
+    if (gunFarki >= 0 && gunFarki < 30) {
+      buAyToplam += k.litre;
+    } else if (gunFarki >= 30 && gunFarki < 60) {
+      oncekiAyToplam += k.litre;
+    }
+  }
+
+  const maxKapasiteLitre = hayvan.tur === 'İnek' ? 35 : 8;
+  const dolulukOrani = Math.min(1, Math.max(0.12, gunlukLitre / maxKapasiteLitre));
+
+  return {
+    gunlukLitre,
+    enCokGunTarih,
+    enCokGunLitre,
+    haftalikDegisimYuzde: yuzdeDegisimHesapla(buHaftaToplam, oncekiHaftaToplam),
+    aylikDegisimYuzde: yuzdeDegisimHesapla(buAyToplam, oncekiAyToplam),
+    dolulukOrani,
+  };
+}
+
+export async function sutVerimiKaydet(
+  userId: string,
+  hayvan: Hayvan,
+  litre: number,
+  tarih: string = bugununTarihAnahtari()
+): Promise<SutKaydi[]> {
+  const mevcutKayitlar = hayvan.sutKayitlari ?? [];
+  const guncelListe: SutKaydi[] = [
+    ...mevcutKayitlar.filter((k) => k.tarih !== tarih),
+    { tarih, litre },
+  ].sort((a, b) => a.tarih.localeCompare(b.tarih));
+
+  const docRef = doc(db, 'users', userId, 'hayvanlar', hayvan.id);
+  await updateDoc(docRef, { sutKayitlari: guncelListe });
+  return guncelListe;
+}
+
 export async function hayvanlariGetir(userId: string): Promise<Hayvan[]> {
   const snapshot = await getDocs(hayvanlarCollection(userId));
   return snapshot.docs.map((docSnap) => {
@@ -25,6 +133,7 @@ export async function hayvanlariGetir(userId: string): Promise<Hayvan[]> {
     return {
       ...data,
       id: docSnap.id,
+      sutKayitlari: data.sutKayitlari ?? [],
     };
   });
 }
@@ -34,11 +143,15 @@ export async function hayvanEkle(
   yeniHayvan: Omit<Hayvan, 'id'>
 ): Promise<Hayvan> {
   const docRef = doc(hayvanlarCollection(userId));
-  const kayit: Hayvan = {
+  const temizVeri: Omit<Hayvan, 'id'> = {
     ...yeniHayvan,
+    sutKayitlari: yeniHayvan.sutKayitlari ?? [],
+  };
+  const kayit: Hayvan = {
+    ...temizVeri,
     id: docRef.id,
   };
-  await setDoc(docRef, yeniHayvan);
+  await setDoc(docRef, temizVeri);
   return kayit;
 }
 
@@ -134,4 +247,4 @@ export async function baslangicVerileriniYukle(userId: string): Promise<{
   }
 
   return { hayvanlar, asilar };
-} 
+}

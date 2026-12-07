@@ -11,11 +11,25 @@ import {
 } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
-import { Hayvan, HayvanTuru, KokStackParamListesi, SaglikDurumu } from '../types/ahir';
+import {
+  bugununTarihAnahtari,
+  sutVerimiKaydet,
+  sutVerimiOzetiHesapla,
+} from '../services/firestoreService';
+import {
+  Hayvan,
+  HayvanTuru,
+  KokStackParamListesi,
+  SaglikDurumu,
+  SutKaydi,
+  SutOzeti,
+} from '../types/ahir';
 
 interface Props {
   hayvanlar: Hayvan[];
   onHayvanEkle: (yeniHayvan: Omit<Hayvan, 'id'>) => void;
+  onSutGuncellendi?: (hayvanId: string, yeniKayitlar: SutKaydi[]) => void;
+  userId?: string;
   koyuTema: boolean;
 }
 
@@ -42,9 +56,79 @@ const FILTRE_SECENEKLERI: Array<'Tümü' | SaglikDurumu> = [
   'Tedavide',
 ];
 
+function degisimEtiketiOlustur(
+  etiket: string,
+  yuzde: number | null
+): { metin: string; renk: string; arkaPlan: string } {
+  if (yuzde === null) {
+    return {
+      metin: `${etiket}: Veri yok`,
+      renk: '#64748b',
+      arkaPlan: '#e2e8f0',
+    };
+  }
+  if (yuzde > 0) {
+    return {
+      metin: `${etiket}: %${yuzde} yüksek`,
+      renk: '#166534',
+      arkaPlan: '#dcfce7',
+    };
+  }
+  if (yuzde < 0) {
+    return {
+      metin: `${etiket}: %${Math.abs(yuzde)} düşük`,
+      renk: '#991b1b',
+      arkaPlan: '#fee2e2',
+    };
+  }
+  return {
+    metin: `${etiket}: %0 aynı`,
+    renk: '#334155',
+    arkaPlan: '#f1f5f9',
+  };
+}
+
+const SutKazaniSema: React.FC<{ ozet: SutOzeti; koyuTema: boolean }> = ({
+  ozet,
+  koyuTema,
+}) => {
+  const dolulukYuzde = `${Math.round(ozet.dolulukOrani * 100)}%` as `${number}%`;
+
+  return (
+    <View style={styles.kazanWrapper}>
+      {/* Kazanın üst kapağı / ağzı */}
+      <View style={[styles.kazanKapak, koyuTema && styles.kazanKapakDark]} />
+      {/* Kazan gövdesi */}
+      <View style={[styles.kazanGovde, koyuTema && styles.kazanGovdeDark]}>
+        {/* Süt doluluk seviyesi */}
+        <View style={[styles.sutSivisi, { height: dolulukYuzde }]} />
+
+        {/* Kazan içi metinler */}
+        <View style={styles.kazanIcerik}>
+          <Text style={styles.kazanBaslik}>GÜNLÜK SÜT</Text>
+          <Text style={styles.kazanDeger}>{ozet.gunlukLitre.toFixed(1)} L</Text>
+          <View style={styles.kazanAyirac} />
+          <Text style={styles.kazanZirveBaslik}>AYIN EN ÇOK</Text>
+          {ozet.enCokGunTarih ? (
+            <Text style={styles.kazanZirveDeger} numberOfLines={2}>
+              {ozet.enCokGunTarih} · {ozet.enCokGunLitre.toFixed(1)}L
+            </Text>
+          ) : (
+            <Text style={styles.kazanZirveDeger}>Henüz kayıt yok</Text>
+          )}
+        </View>
+      </View>
+      {/* Kazan alt taban */}
+      <View style={[styles.kazanTaban, koyuTema && styles.kazanTabanDark]} />
+    </View>
+  );
+};
+
 export const HayvanListesiScreen: React.FC<Props> = ({
   hayvanlar,
   onHayvanEkle,
+  onSutGuncellendi,
+  userId,
   koyuTema,
 }) => {
   const navigation = useNavigation<NativeStackNavigationProp<KokStackParamListesi>>();
@@ -52,6 +136,13 @@ export const HayvanListesiScreen: React.FC<Props> = ({
   const [arama, setArama] = useState('');
   const [seciliDurum, setSeciliDurum] = useState<'Tümü' | SaglikDurumu>('Tümü');
   const [formAcik, setFormAcik] = useState(false);
+
+  // Yerel süt kayıtları (üst bileşen onSutGuncellendi sağlamasa bile anında çalışsın diye)
+  const [yerelSutKayitlari, setYerelSutKayitlari] = useState<Record<string, SutKaydi[]>>({});
+  const [acikSutKartId, setAcikSutKartId] = useState<string | null>(null);
+  const [sutGirdiLitre, setSutGirdiLitre] = useState('');
+  const [sutKaydediliyor, setSutKaydediliyor] = useState(false);
+  const [sutHata, setSutHata] = useState<string | null>(null);
 
   const [kupeNo, setKupeNo] = useState('');
   const [ad, setAd] = useState('');
@@ -64,9 +155,16 @@ export const HayvanListesiScreen: React.FC<Props> = ({
   const [hatalar, setHatalar] = useState<FormHatalari>({});
   const [basariMesaji, setBasariMesaji] = useState<string | null>(null);
 
+  const zenginlestirilmisHayvanlar = useMemo(() => {
+    return hayvanlar.map((h) => ({
+      ...h,
+      sutKayitlari: yerelSutKayitlari[h.id] ?? h.sutKayitlari ?? [],
+    }));
+  }, [hayvanlar, yerelSutKayitlari]);
+
   const filtrelenen = useMemo(() => {
     const q = arama.trim().toLowerCase();
-    return hayvanlar.filter((h) => {
+    return zenginlestirilmisHayvanlar.filter((h) => {
       const durumEslesiyor = seciliDurum === 'Tümü' || h.durum === seciliDurum;
       if (!durumEslesiyor) return false;
       if (!q) return true;
@@ -77,7 +175,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
         h.bolum.toLowerCase().includes(q)
       );
     });
-  }, [arama, hayvanlar, seciliDurum]);
+  }, [arama, zenginlestirilmisHayvanlar, seciliDurum]);
 
   const formuDogrula = (): boolean => {
     const yeniHatalar: FormHatalari = {};
@@ -128,6 +226,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
       bolum: bolum.trim(),
       durum,
       notlar: notlar.trim() || 'Yeni kayıt eklendi.',
+      sutKayitlari: [],
     });
 
     setKupeNo('');
@@ -143,6 +242,56 @@ export const HayvanListesiScreen: React.FC<Props> = ({
     setBasariMesaji('Yeni hayvan kaydı listeye eklendi.');
   };
 
+  const handleSutKutusuAc = (hayvan: Hayvan) => {
+    setSutHata(null);
+    if (acikSutKartId === hayvan.id) {
+      setAcikSutKartId(null);
+      setSutGirdiLitre('');
+      return;
+    }
+    const bugun = bugununTarihAnahtari();
+    const bugunku = (hayvan.sutKayitlari ?? []).find((k) => k.tarih === bugun);
+    setAcikSutKartId(hayvan.id);
+    setSutGirdiLitre(bugunku ? String(bugunku.litre) : '');
+  };
+
+  const handleSutKaydet = async (hayvan: Hayvan) => {
+    setSutHata(null);
+    const litreDeger = Number(sutGirdiLitre.replace(',', '.'));
+    if (!sutGirdiLitre.trim() || Number.isNaN(litreDeger) || litreDeger < 0 || litreDeger > 150) {
+      setSutHata('0 ile 150 arasında geçerli bir litre değeri girin.');
+      return;
+    }
+
+    setSutKaydediliyor(true);
+    try {
+      const bugun = bugununTarihAnahtari();
+      const mevcut = hayvan.sutKayitlari ?? [];
+      const guncelListe: SutKaydi[] = [
+        ...mevcut.filter((k) => k.tarih !== bugun),
+        { tarih: bugun, litre: litreDeger },
+      ].sort((a, b) => a.tarih.localeCompare(b.tarih));
+
+      if (userId) {
+        await sutVerimiKaydet(userId, hayvan, litreDeger, bugun);
+      }
+
+      setYerelSutKayitlari((prev) => ({
+        ...prev,
+        [hayvan.id]: guncelListe,
+      }));
+      onSutGuncellendi?.(hayvan.id, guncelListe);
+
+      setAcikSutKartId(null);
+      setSutGirdiLitre('');
+      setBasariMesaji(`${hayvan.ad} için günlük süt verimi (${litreDeger.toFixed(1)} L) kaydedildi.`);
+    } catch {
+      setSutHata('Süt verimi kaydedilirken bir hata oluştu.');
+    } finally {
+      setSutKaydediliyor(false);
+    }
+  };
+
   return (
     <SafeAreaView style={[styles.container, koyuTema && styles.darkBg]}>
       <View style={styles.header}>
@@ -150,7 +299,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
           <View>
             <Text style={[styles.title, koyuTema && styles.lightText]}>Ahır Hayvan Listesi</Text>
             <Text style={[styles.subtitle, koyuTema && styles.mutedText]}>
-              Gösterilen: {filtrelenen.length} / {hayvanlar.length} kayıt
+              Gösterilen: {filtrelenen.length} / {zenginlestirilmisHayvanlar.length} kayıt
             </Text>
           </View>
           <Pressable
@@ -342,25 +491,99 @@ export const HayvanListesiScreen: React.FC<Props> = ({
             </Pressable>
           </View>
         }
-        renderItem={({ item }) => (
-          <Pressable
-            style={[styles.card, koyuTema && styles.darkCard]}
-            onPress={() => navigation.navigate('HayvanDetay', { hayvanId: item.id })}
-          >
-            <View style={styles.cardTop}>
-              <Text style={[styles.kupeNo, koyuTema && styles.lightText]}>{item.kupeNo}</Text>
-              <View style={[styles.badge, { backgroundColor: DURUM_RENKLERI[item.durum] }]}>
-                <Text style={styles.badgeText}>{item.durum}</Text>
+        renderItem={({ item }) => {
+          const ozet = sutVerimiOzetiHesapla(item);
+          const haftalikRozet = degisimEtiketiOlustur('Haftalık', ozet.haftalikDegisimYuzde);
+          const aylikRozet = degisimEtiketiOlustur('Aylık', ozet.aylikDegisimYuzde);
+          const sutFormAcik = acikSutKartId === item.id;
+
+          return (
+            <View style={[styles.card, koyuTema && styles.darkCard]}>
+              <Pressable
+                onPress={() => navigation.navigate('HayvanDetay', { hayvanId: item.id })}
+              >
+                <View style={styles.cardTop}>
+                  <Text style={[styles.kupeNo, koyuTema && styles.lightText]}>{item.kupeNo}</Text>
+                  <View style={[styles.badge, { backgroundColor: DURUM_RENKLERI[item.durum] }]}>
+                    <Text style={styles.badgeText}>{item.durum}</Text>
+                  </View>
+                </View>
+                <Text style={[styles.name, koyuTema && styles.lightText]}>
+                  {item.ad} · {item.tur}
+                </Text>
+                <Text style={[styles.meta, koyuTema && styles.mutedText]}>
+                  {item.bolum} | {item.yasAy} ay | {item.agirlikKg} kg
+                </Text>
+              </Pressable>
+
+              {/* Süt Kazanı Görsel Şeması + Haftalık/Aylık Kıyas */}
+              <View style={[styles.sutPanel, koyuTema && styles.sutPanelDark]}>
+                <SutKazaniSema ozet={ozet} koyuTema={koyuTema} />
+
+                <View style={styles.sutSagTaraf}>
+                  <View
+                    style={[
+                      styles.karsilastirmaRozet,
+                      { backgroundColor: haftalikRozet.arkaPlan },
+                    ]}
+                  >
+                    <Text style={[styles.karsilastirmaText, { color: haftalikRozet.renk }]}>
+                      {haftalikRozet.metin}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.karsilastirmaRozet,
+                      { backgroundColor: aylikRozet.arkaPlan },
+                    ]}
+                  >
+                    <Text style={[styles.karsilastirmaText, { color: aylikRozet.renk }]}>
+                      {aylikRozet.metin}
+                    </Text>
+                  </View>
+
+                  <Pressable
+                    style={styles.sutGirBtn}
+                    onPress={() => handleSutKutusuAc(item)}
+                  >
+                    <Text style={styles.sutGirBtnText}>
+                      {sutFormAcik ? 'Kapat' : '+ Günlük Süt Gir'}
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
+
+              {sutFormAcik && (
+                <View style={styles.sutGirisSatiri}>
+                  <TextInput
+                    value={sutGirdiLitre}
+                    onChangeText={(val) => {
+                      setSutGirdiLitre(val);
+                      if (sutHata) setSutHata(null);
+                    }}
+                    placeholder="Bugünkü süt (L, örn: 22.5)"
+                    keyboardType="decimal-pad"
+                    placeholderTextColor={koyuTema ? '#94a3b8' : '#64748b'}
+                    style={[styles.sutInput, koyuTema && styles.darkInput]}
+                  />
+                  <Pressable
+                    style={[styles.sutKaydetBtn, sutKaydediliyor && styles.disabledBtn]}
+                    disabled={sutKaydediliyor}
+                    onPress={() => handleSutKaydet(item)}
+                  >
+                    <Text style={styles.sutKaydetBtnText}>
+                      {sutKaydediliyor ? '...' : 'Kaydet'}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+              {sutFormAcik && sutHata && (
+                <Text style={styles.errorText}>{sutHata}</Text>
+              )}
             </View>
-            <Text style={[styles.name, koyuTema && styles.lightText]}>
-              {item.ad} · {item.tur}
-            </Text>
-            <Text style={[styles.meta, koyuTema && styles.mutedText]}>
-              {item.bolum} | {item.yasAy} ay | {item.agirlikKg} kg
-            </Text>
-          </Pressable>
-        )}
+          );
+        }}
       />
     </SafeAreaView>
   );
@@ -416,7 +639,7 @@ const styles = StyleSheet.create({
     borderColor: '#334155',
     color: '#f8fafc',
   },
-  errorText: { color: '#dc2626', fontSize: 12, fontWeight: '600', marginTop: -4 },
+  errorText: { color: '#dc2626', fontSize: 12, fontWeight: '600', marginTop: 2 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filterRow: { gap: 8, paddingVertical: 2 },
   chip: {
@@ -462,12 +685,165 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: '#e2e8f0',
+    gap: 10,
   },
   darkCard: { backgroundColor: '#1e293b', borderColor: '#334155' },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   kupeNo: { fontSize: 14, fontWeight: '700', color: '#0f766e' },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   badgeText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
-  name: { fontSize: 17, fontWeight: '600', color: '#1e293b', marginTop: 6 },
-  meta: { fontSize: 13, color: '#475569', marginTop: 4 },
+  name: { fontSize: 17, fontWeight: '600', color: '#1e293b', marginTop: 4 },
+  meta: { fontSize: 13, color: '#475569', marginTop: 2 },
+  sutPanel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#f8fafc',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#e2e2e2',
+  },
+  sutPanelDark: {
+    backgroundColor: '#0f172a',
+    borderColor: '#334155',
+  },
+  kazanWrapper: {
+    width: 112,
+    alignItems: 'center',
+  },
+  kazanKapak: {
+    width: 72,
+    height: 8,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    backgroundColor: '#64748b',
+  },
+  kazanKapakDark: {
+    backgroundColor: '#94a3b8',
+  },
+  kazanGovde: {
+    width: 112,
+    minHeight: 96,
+    borderRadius: 16,
+    borderWidth: 2.5,
+    borderColor: '#475569',
+    backgroundColor: '#e0f2fe',
+    overflow: 'hidden',
+    justifyContent: 'center',
+  },
+  kazanGovdeDark: {
+    borderColor: '#94a3b8',
+    backgroundColor: '#1e293b',
+  },
+  sutSivisi: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#0284c7',
+    opacity: 0.25,
+  },
+  kazanIcerik: {
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  kazanBaslik: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#0369a1',
+    letterSpacing: 0.5,
+  },
+  kazanDeger: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginTop: 1,
+  },
+  kazanAyirac: {
+    width: '75%',
+    height: 1,
+    backgroundColor: '#94a3b8',
+    marginVertical: 5,
+  },
+  kazanZirveBaslik: {
+    fontSize: 8.5,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  kazanZirveDeger: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#0f766e',
+    textAlign: 'center',
+    marginTop: 1,
+  },
+  kazanTaban: {
+    width: 86,
+    height: 6,
+    borderBottomLeftRadius: 6,
+    borderBottomRightRadius: 6,
+    backgroundColor: '#475569',
+  },
+  kazanTabanDark: {
+    backgroundColor: '#94a3b8',
+  },
+  sutSagTaraf: {
+    flex: 1,
+    gap: 6,
+  },
+  karsilastirmaRozet: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  karsilastirmaText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  sutGirBtn: {
+    backgroundColor: '#0f766e',
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  sutGirBtnText: {
+    color: '#ffffff',
+    fontWeight: '700',
+    fontSize: 12,
+  },
+  sutGirisSatiri: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  sutInput: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    color: '#0f172a',
+  },
+  sutKaydetBtn: {
+    backgroundColor: '#0284c7',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 8,
+  },
+  sutKaydetBtnText: {
+    color: '#ffffff',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  disabledBtn: {
+    opacity: 0.6,
+  },
 });

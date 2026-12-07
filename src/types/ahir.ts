@@ -11,6 +11,20 @@ export interface AsiKaydi {
   tamamlandi: boolean;
 }
 
+export interface SutKaydi {
+  tarih: string; // 'YYYY-MM-DD' formatında (ör: '2026-12-07')
+  litre: number;
+}
+
+export interface SutOzeti {
+  gunlukLitre: number;
+  enCokGunTarih: string | null; // ör: '03.12.2026'
+  enCokGunLitre: number;
+  haftalikDegisimYuzde: number | null; // pozitif: artış, negatif: azalış, null: önceki veri yok
+  aylikDegisimYuzde: number | null;
+  dolulukOrani: number; // 0..1 arası kazan doluluk oranı
+}
+
 export interface Hayvan {
   id: string;
   kupeNo: string;
@@ -21,6 +35,7 @@ export interface Hayvan {
   bolum: string;
   durum: SaglikDurumu;
   notlar: string;
+  sutKayitlari?: SutKaydi[];
 }
 
 export interface HavaDurumuBilgisi {
