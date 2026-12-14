@@ -16,6 +16,9 @@ import {
   sutVerimiKaydet,
   sutVerimiOzetiHesapla,
 } from '../services/firestoreService';
+import { sutVerimiDususuKontrolEt } from '../services/sutVerimiDususuKontrol';
+import { IlacBarkodPaneli } from '../components/IlacBarkodPaneli';
+import { YemSayaciPaneli } from '../components/YemSayaciPaneli';
 import {
   Hayvan,
   HayvanTuru,
@@ -42,8 +45,8 @@ interface FormHatalari {
 }
 
 const DURUM_RENKLERI: Record<SaglikDurumu, string> = {
-  'Sağlıklı': '#2e7d32',
-  'Tedavide': '#c62828',
+  Sağlıklı: '#2e7d32',
+  Tedavide: '#c62828',
   'Aşı Bekliyor': '#ef6c00',
 };
 
@@ -96,29 +99,23 @@ const SutKazaniSema: React.FC<{ ozet: SutOzeti; koyuTema: boolean }> = ({
 
   return (
     <View style={styles.kazanWrapper}>
-      {/* Kazanın üst kapağı / ağzı */}
       <View style={[styles.kazanKapak, koyuTema && styles.kazanKapakDark]} />
-      {/* Kazan gövdesi */}
       <View style={[styles.kazanGovde, koyuTema && styles.kazanGovdeDark]}>
-        {/* Süt doluluk seviyesi */}
         <View style={[styles.sutSivisi, { height: dolulukYuzde }]} />
-
-        {/* Kazan içi metinler */}
         <View style={styles.kazanIcerik}>
           <Text style={styles.kazanBaslik}>GÜNLÜK SÜT</Text>
-          <Text style={styles.kazanDeger}>{ozet.gunlukLitre.toFixed(1)} L</Text>
+          <Text style={styles.kazanDeger}>{`${ozet.gunlukLitre.toFixed(1)} L`}</Text>
           <View style={styles.kazanAyirac} />
           <Text style={styles.kazanZirveBaslik}>AYIN EN ÇOK</Text>
           {ozet.enCokGunTarih ? (
             <Text style={styles.kazanZirveDeger} numberOfLines={2}>
-              {ozet.enCokGunTarih} · {ozet.enCokGunLitre.toFixed(1)}L
+              {`${ozet.enCokGunTarih} · ${ozet.enCokGunLitre.toFixed(1)}L`}
             </Text>
           ) : (
             <Text style={styles.kazanZirveDeger}>Henüz kayıt yok</Text>
           )}
         </View>
       </View>
-      {/* Kazan alt taban */}
       <View style={[styles.kazanTaban, koyuTema && styles.kazanTabanDark]} />
     </View>
   );
@@ -136,8 +133,9 @@ export const HayvanListesiScreen: React.FC<Props> = ({
   const [arama, setArama] = useState('');
   const [seciliDurum, setSeciliDurum] = useState<'Tümü' | SaglikDurumu>('Tümü');
   const [formAcik, setFormAcik] = useState(false);
+  const [barkodPanelAcik, setBarkodPanelAcik] = useState(false);
+  const [yemPanelAcik, setYemPanelAcik] = useState(false);
 
-  // Yerel süt kayıtları (üst bileşen onSutGuncellendi sağlamasa bile anında çalışsın diye)
   const [yerelSutKayitlari, setYerelSutKayitlari] = useState<Record<string, SutKaydi[]>>({});
   const [acikSutKartId, setAcikSutKartId] = useState<string | null>(null);
   const [sutGirdiLitre, setSutGirdiLitre] = useState('');
@@ -299,7 +297,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
           <View>
             <Text style={[styles.title, koyuTema && styles.lightText]}>Ahır Hayvan Listesi</Text>
             <Text style={[styles.subtitle, koyuTema && styles.mutedText]}>
-              Gösterilen: {filtrelenen.length} / {zenginlestirilmisHayvanlar.length} kayıt
+              {`Gösterilen: ${filtrelenen.length} / ${zenginlestirilmisHayvanlar.length} kayıt`}
             </Text>
           </View>
           <Pressable
@@ -312,6 +310,29 @@ export const HayvanListesiScreen: React.FC<Props> = ({
             <Text style={styles.addToggleText}>{formAcik ? 'Kapat' : '+ Yeni Hayvan'}</Text>
           </Pressable>
         </View>
+
+        <View style={styles.aracSatir}>
+          <Pressable
+            style={[styles.aracBtn, barkodPanelAcik && styles.aracBtnAktif]}
+            onPress={() => setBarkodPanelAcik((prev) => !prev)}
+          >
+            <Text style={[styles.aracBtnText, barkodPanelAcik && styles.aracBtnTextAktif]}>
+              {barkodPanelAcik ? 'İlaç Barkodu Kapat' : 'İlaç Barkod & Sayı'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={[styles.aracBtn, yemPanelAcik && styles.aracBtnAktif]}
+            onPress={() => setYemPanelAcik((prev) => !prev)}
+          >
+            <Text style={[styles.aracBtnText, yemPanelAcik && styles.aracBtnTextAktif]}>
+              {yemPanelAcik ? 'Yem Sayacı Kapat' : 'Yem Stoğu & Sayacı'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {barkodPanelAcik && <IlacBarkodPaneli koyuTema={koyuTema} />}
+        {yemPanelAcik && <YemSayaciPaneli koyuTema={koyuTema} />}
 
         {basariMesaji && (
           <View style={styles.successBox}>
@@ -495,6 +516,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
           const ozet = sutVerimiOzetiHesapla(item);
           const haftalikRozet = degisimEtiketiOlustur('Haftalık', ozet.haftalikDegisimYuzde);
           const aylikRozet = degisimEtiketiOlustur('Aylık', ozet.aylikDegisimYuzde);
+          const dususDurumu = sutVerimiDususuKontrolEt(item.sutKayitlari ?? []);
           const sutFormAcik = acikSutKartId === item.id;
 
           return (
@@ -509,14 +531,29 @@ export const HayvanListesiScreen: React.FC<Props> = ({
                   </View>
                 </View>
                 <Text style={[styles.name, koyuTema && styles.lightText]}>
-                  {item.ad} · {item.tur}
+                  {`${item.ad} · ${item.tur}`}
                 </Text>
                 <Text style={[styles.meta, koyuTema && styles.mutedText]}>
-                  {item.bolum} | {item.yasAy} ay | {item.agirlikKg} kg
+                  {`${item.bolum} | ${item.yasAy} ay | ${item.agirlikKg} kg`}
                 </Text>
+
+                {dususDurumu.uyariVar && (
+                  <View style={[styles.dususRozeti, koyuTema && styles.dususRozetiDark]}>
+                    <Text style={styles.dususRozetiBaslik}>
+                      {`Süt Verimi Düştü (-%${dususDurumu.dususYuzdesi.toFixed(1)})`}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.dususRozetiDetay,
+                        koyuTema && styles.dususRozetiDetayDark,
+                      ]}
+                    >
+                      {`Son: ${dususDurumu.sonLitre.toFixed(1)} L • Geçmiş Ort.: ${dususDurumu.ortalamaLitre.toFixed(1)} L`}
+                    </Text>
+                  </View>
+                )}
               </Pressable>
 
-              {/* Süt Kazanı Görsel Şeması + Haftalık/Aylık Kıyas */}
               <View style={[styles.sutPanel, koyuTema && styles.sutPanelDark]}>
                 <SutKazaniSema ozet={ozet} koyuTema={koyuTema} />
 
@@ -605,6 +642,29 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   addToggleText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
+  aracSatir: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  aracBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#e2e8f0',
+    alignItems: 'center',
+  },
+  aracBtnAktif: {
+    backgroundColor: '#0284c7',
+  },
+  aracBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  aracBtnTextAktif: {
+    color: '#ffffff',
+  },
   successBox: {
     backgroundColor: '#dcfce7',
     borderColor: '#86efac',
@@ -694,6 +754,33 @@ const styles = StyleSheet.create({
   badgeText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
   name: { fontSize: 17, fontWeight: '600', color: '#1e293b', marginTop: 4 },
   meta: { fontSize: 13, color: '#475569', marginTop: 2 },
+  dususRozeti: {
+    marginTop: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#ef4444',
+  },
+  dususRozetiDark: {
+    backgroundColor: '#450a0a',
+    borderColor: '#f87171',
+  },
+  dususRozetiBaslik: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#b91c1c',
+  },
+  dususRozetiDetay: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#7f1d1d',
+    marginTop: 2,
+  },
+  dususRozetiDetayDark: {
+    color: '#fecaca',
+  },
   sutPanel: {
     flexDirection: 'row',
     alignItems: 'center',
