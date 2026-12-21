@@ -19,6 +19,7 @@ import {
 import { sutVerimiDususuKontrolEt } from '../services/sutVerimiDususuKontrol';
 import { IlacBarkodPaneli } from '../components/IlacBarkodPaneli';
 import { YemSayaciPaneli } from '../components/YemSayaciPaneli';
+import { HayvanFotoSecici } from '../components/HayvanFotoSecici';
 import {
   Hayvan,
   HayvanTuru,
@@ -31,6 +32,8 @@ import {
 interface Props {
   hayvanlar: Hayvan[];
   onHayvanEkle: (yeniHayvan: Omit<Hayvan, 'id'>) => void;
+  onHayvanSil?: (hayvanId: string) => Promise<void> | void;
+  onSutKaydet?: (hayvanId: string, litre: number) => Promise<void> | void;
   onSutGuncellendi?: (hayvanId: string, yeniKayitlar: SutKaydi[]) => void;
   userId?: string;
   koyuTema: boolean;
@@ -124,6 +127,8 @@ const SutKazaniSema: React.FC<{ ozet: SutOzeti; koyuTema: boolean }> = ({
 export const HayvanListesiScreen: React.FC<Props> = ({
   hayvanlar,
   onHayvanEkle,
+  onHayvanSil,
+  onSutKaydet,
   onSutGuncellendi,
   userId,
   koyuTema,
@@ -150,6 +155,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
   const [bolum, setBolum] = useState('');
   const [durum, setDurum] = useState<SaglikDurumu>('Sağlıklı');
   const [notlar, setNotlar] = useState('');
+  const [fotoUri, setFotoUri] = useState<string | undefined>(undefined);
   const [hatalar, setHatalar] = useState<FormHatalari>({});
   const [basariMesaji, setBasariMesaji] = useState<string | null>(null);
 
@@ -224,6 +230,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
       bolum: bolum.trim(),
       durum,
       notlar: notlar.trim() || 'Yeni kayıt eklendi.',
+      fotoUri,
       sutKayitlari: [],
     });
 
@@ -235,9 +242,17 @@ export const HayvanListesiScreen: React.FC<Props> = ({
     setBolum('');
     setDurum('Sağlıklı');
     setNotlar('');
+    setFotoUri(undefined);
     setHatalar({});
     setFormAcik(false);
     setBasariMesaji('Yeni hayvan kaydı listeye eklendi.');
+  };
+
+  const handleSil = async (hayvan: Hayvan) => {
+    if (!onHayvanSil) return;
+    setBasariMesaji(null);
+    await onHayvanSil(hayvan.id);
+    setBasariMesaji(`${hayvan.ad} kaydı silindi.`);
   };
 
   const handleSutKutusuAc = (hayvan: Hayvan) => {
@@ -270,7 +285,9 @@ export const HayvanListesiScreen: React.FC<Props> = ({
         { tarih: bugun, litre: litreDeger },
       ].sort((a, b) => a.tarih.localeCompare(b.tarih));
 
-      if (userId) {
+      if (onSutKaydet) {
+        await onSutKaydet(hayvan.id, litreDeger);
+      } else if (userId) {
         await sutVerimiKaydet(userId, hayvan, litreDeger, bugun);
       }
 
@@ -455,6 +472,12 @@ export const HayvanListesiScreen: React.FC<Props> = ({
               style={[styles.input, koyuTema && styles.darkInput]}
             />
 
+            <HayvanFotoSecici
+              fotoUri={fotoUri}
+              onFotoDegistir={setFotoUri}
+              koyuTema={koyuTema}
+            />
+
             <Pressable style={styles.saveBtn} onPress={handleKaydet}>
               <Text style={styles.saveBtnText}>Kaydı Ekle</Text>
             </Pressable>
@@ -526,8 +549,15 @@ export const HayvanListesiScreen: React.FC<Props> = ({
               >
                 <View style={styles.cardTop}>
                   <Text style={[styles.kupeNo, koyuTema && styles.lightText]}>{item.kupeNo}</Text>
-                  <View style={[styles.badge, { backgroundColor: DURUM_RENKLERI[item.durum] }]}>
-                    <Text style={styles.badgeText}>{item.durum}</Text>
+                  <View style={styles.cardTopRight}>
+                    <View style={[styles.badge, { backgroundColor: DURUM_RENKLERI[item.durum] }]}>
+                      <Text style={styles.badgeText}>{item.durum}</Text>
+                    </View>
+                    {onHayvanSil && (
+                      <Pressable style={styles.deleteBtn} onPress={() => handleSil(item)}>
+                        <Text style={styles.deleteBtnText}>Sil</Text>
+                      </Pressable>
+                    )}
                   </View>
                 </View>
                 <Text style={[styles.name, koyuTema && styles.lightText]}>
@@ -674,7 +704,7 @@ const styles = StyleSheet.create({
   },
   successText: { color: '#166534', fontWeight: '600', fontSize: 13 },
   formCard: {
-    maxHeight: 360,
+    maxHeight: 480,
     backgroundColor: '#ffffff',
     borderRadius: 12,
     borderWidth: 1,
@@ -749,9 +779,21 @@ const styles = StyleSheet.create({
   },
   darkCard: { backgroundColor: '#1e293b', borderColor: '#334155' },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardTopRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   kupeNo: { fontSize: 14, fontWeight: '700', color: '#0f766e' },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   badgeText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
+  deleteBtn: {
+    backgroundColor: '#fee2e2',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  deleteBtnText: {
+    color: '#b91c1c',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   name: { fontSize: 17, fontWeight: '600', color: '#1e293b', marginTop: 4 },
   meta: { fontSize: 13, color: '#475569', marginTop: 2 },
   dususRozeti: {

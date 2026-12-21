@@ -18,6 +18,14 @@ function asilarCollection(userId: string) {
   return collection(db, 'users', userId, 'asilar');
 }
 
+function undefinedAlanlariTemizle(nesne: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(nesne as Record<string, unknown>).filter(
+      ([, deger]) => deger !== undefined
+    )
+  );
+}
+
 export function bugununTarihAnahtari(date: Date = new Date()): string {
   const yil = date.getFullYear();
   const ay = String(date.getMonth() + 1).padStart(2, '0');
@@ -62,7 +70,6 @@ export function sutVerimiOzetiHesapla(
     ? bugunkuKayit.litre
     : siraliKayitlar[0]?.litre ?? 0;
 
-  // Ayın en çok süt verdiği gün
   let enCokGunTarih: string | null = null;
   let enCokGunLitre = 0;
 
@@ -73,11 +80,9 @@ export function sutVerimiOzetiHesapla(
     }
   }
 
-  // Haftalık kıyas: son 7 gün (0..6) vs önceki 7 gün (7..13)
   let buHaftaToplam = 0;
   let oncekiHaftaToplam = 0;
 
-  // Aylık kıyas: son 30 gün (0..29) vs önceki 30 gün (30..59)
   let buAyToplam = 0;
   let oncekiAyToplam = 0;
 
@@ -133,6 +138,7 @@ export async function hayvanlariGetir(userId: string): Promise<Hayvan[]> {
     return {
       ...data,
       id: docSnap.id,
+      fotoUri: data.fotoUri ?? undefined,
       sutKayitlari: data.sutKayitlari ?? [],
     };
   });
@@ -145,13 +151,18 @@ export async function hayvanEkle(
   const docRef = doc(hayvanlarCollection(userId));
   const temizVeri: Omit<Hayvan, 'id'> = {
     ...yeniHayvan,
+    fotoUri: yeniHayvan.fotoUri ?? undefined,
     sutKayitlari: yeniHayvan.sutKayitlari ?? [],
   };
+  const firestoreVerisi = undefinedAlanlariTemizle({
+    ...temizVeri,
+    fotoUri: yeniHayvan.fotoUri ?? null,
+  });
   const kayit: Hayvan = {
     ...temizVeri,
     id: docRef.id,
   };
-  await setDoc(docRef, temizVeri);
+  await setDoc(docRef, firestoreVerisi);
   return kayit;
 }
 
@@ -170,7 +181,13 @@ export async function hayvanGuncelle(
   guncelVeri: Partial<Omit<Hayvan, 'id'>>
 ): Promise<void> {
   const docRef = doc(db, 'users', userId, 'hayvanlar', hayvanId);
-  await updateDoc(docRef, guncelVeri);
+  const temizGuncelVeri = undefinedAlanlariTemizle({
+    ...guncelVeri,
+    ...(guncelVeri.fotoUri !== undefined
+      ? { fotoUri: guncelVeri.fotoUri ?? null }
+      : {}),
+  });
+  await updateDoc(docRef, temizGuncelVeri);
 }
 
 export async function hayvanSil(userId: string, hayvanId: string): Promise<void> {
@@ -198,7 +215,7 @@ export async function asiEkle(
     ...yeniAsi,
     id: docRef.id,
   };
-  await setDoc(docRef, yeniAsi);
+  await setDoc(docRef, undefinedAlanlariTemizle(kayit));
   return kayit;
 }
 

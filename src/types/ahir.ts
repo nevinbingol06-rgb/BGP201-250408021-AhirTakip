@@ -35,6 +35,7 @@ export interface Hayvan {
   bolum: string;
   durum: SaglikDurumu;
   notlar: string;
+  fotoUri?: string;
   sutKayitlari?: SutKaydi[];
 }
 

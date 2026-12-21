@@ -17,6 +17,7 @@ interface Props {
   onKoyuTemaDegistir: (val: boolean) => void;
   hatirlaticiAktif: boolean;
   onHatirlaticiDegistir: (val: boolean) => void;
+  onCikisYap?: () => Promise<void> | void;
 }
 
 export const AyarlarScreen: React.FC<Props> = ({
@@ -24,6 +25,7 @@ export const AyarlarScreen: React.FC<Props> = ({
   onKoyuTemaDegistir,
   hatirlaticiAktif,
   onHatirlaticiDegistir,
+  onCikisYap,
 }) => {
   const [cikisYapiliyor, setCikisYapiliyor] = useState(false);
   const mountedRef = useRef(true);
@@ -46,7 +48,11 @@ export const AyarlarScreen: React.FC<Props> = ({
           onPress: async () => {
             try {
               setCikisYapiliyor(true);
-              await signOut(auth);
+              if (onCikisYap) {
+                await onCikisYap();
+              } else {
+                await signOut(auth);
+              }
             } catch (error) {
               console.error('Çıkış hatası:', error);
               if (mountedRef.current) {
@@ -144,4 +150,4 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
   },
-}) ;
+});

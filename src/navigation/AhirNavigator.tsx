@@ -3,13 +3,15 @@ import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth } from '../services/firebase';
 import {
   asiTamamlandiDegistir,
   baslangicVerileriniYukle,
   hayvanDurumuGuncelle,
   hayvanEkle,
+  hayvanSil,
+  sutVerimiKaydet,
 } from '../services/firestoreService';
 import GirisScreen from '../screens/GirisScreen';
 import {
@@ -27,6 +29,84 @@ import { AyarlarScreen } from '../screens/AyarlarScreen';
 
 const Stack = createNativeStackNavigator<KokStackParamListesi>();
 const Tab = createBottomTabNavigator<AnaSekmeParamListesi>();
+
+interface SekmelerProps {
+  userId: string;
+  hayvanlar: Hayvan[];
+  asilar: AsiKaydi[];
+  koyuTema: boolean;
+  hatirlaticiAktif: boolean;
+  onHayvanEkle: (yeniHayvan: Omit<Hayvan, 'id'>) => Promise<void>;
+  onHayvanSil: (hayvanId: string) => Promise<void>;
+  onSutKaydet: (hayvanId: string, litre: number) => Promise<void>;
+  onAsiDegistir: (asiId: string) => Promise<void>;
+  onKoyuTemaDegistir: (aktif: boolean) => void;
+  onHatirlaticiDegistir: (aktif: boolean) => void;
+  onCikisYap: () => Promise<void>;
+}
+
+const Sekmeler: React.FC<SekmelerProps> = ({
+  userId,
+  hayvanlar,
+  asilar,
+  koyuTema,
+  hatirlaticiAktif,
+  onHayvanEkle,
+  onHayvanSil,
+  onSutKaydet,
+  onAsiDegistir,
+  onKoyuTemaDegistir,
+  onHatirlaticiDegistir,
+  onCikisYap,
+}) => (
+  <Tab.Navigator
+    screenOptions={{
+      headerShown: false,
+      tabBarActiveTintColor: '#0f766e',
+      tabBarInactiveTintColor: '#64748b',
+      tabBarStyle: {
+        backgroundColor: koyuTema ? '#1e293b' : '#ffffff',
+        borderTopColor: koyuTema ? '#334155' : '#e2e8f0',
+      },
+    }}
+  >
+    <Tab.Screen name="HayvanlarSekmesi" options={{ title: 'Hayvanlar' }}>
+      {() => (
+        <HayvanListesiScreen
+          userId={userId}
+          hayvanlar={hayvanlar}
+          onHayvanEkle={onHayvanEkle}
+          onHayvanSil={onHayvanSil}
+          onSutKaydet={onSutKaydet}
+          koyuTema={koyuTema}
+        />
+      )}
+    </Tab.Screen>
+    <Tab.Screen name="AsiTakibiSekmesi" options={{ title: 'Aşı Takibi' }}>
+      {() => (
+        <AsiTakibiScreen
+          asilar={asilar}
+          onAsiDegistir={onAsiDegistir}
+          koyuTema={koyuTema}
+        />
+      )}
+    </Tab.Screen>
+    <Tab.Screen name="RaporlarSekmesi" options={{ title: 'Raporlar' }}>
+      {() => <RaporlarScreen hayvanlar={hayvanlar} asilar={asilar} koyuTema={koyuTema} />}
+    </Tab.Screen>
+    <Tab.Screen name="AyarlarSekmesi" options={{ title: 'Ayarlar' }}>
+      {() => (
+        <AyarlarScreen
+          koyuTema={koyuTema}
+          onKoyuTemaDegistir={onKoyuTemaDegistir}
+          hatirlaticiAktif={hatirlaticiAktif}
+          onHatirlaticiDegistir={onHatirlaticiDegistir}
+          onCikisYap={onCikisYap}
+        />
+      )}
+    </Tab.Screen>
+  </Tab.Navigator>
+);
 
 export const AhirNavigator: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
@@ -75,6 +155,31 @@ export const AhirNavigator: React.FC = () => {
     }
   };
 
+  const handleHayvanSil = async (hayvanId: string) => {
+    if (!user) return;
+    try {
+      await hayvanSil(user.uid, hayvanId);
+      setHayvanlar((prev) => prev.filter((h) => h.id !== hayvanId));
+    } catch {
+      Alert.alert('Hata', 'Hayvan kaydı silinemedi.');
+    }
+  };
+
+  const handleSutKaydet = async (hayvanId: string, litre: number) => {
+    if (!user) return;
+    const hedefHayvan = hayvanlar.find((h) => h.id === hayvanId);
+    if (!hedefHayvan) return;
+
+    try {
+      const guncelKayitlar = await sutVerimiKaydet(user.uid, hedefHayvan, litre);
+      setHayvanlar((prev) =>
+        prev.map((h) => (h.id === hayvanId ? { ...h, sutKayitlari: guncelKayitlar } : h))
+      );
+    } catch {
+      Alert.alert('Hata', 'Süt verimi kaydedilemedi.');
+    }
+  };
+
   const handleDurumGuncelle = async (hayvanId: string, yeniDurum: SaglikDurumu) => {
     if (!user) return;
     try {
@@ -103,6 +208,14 @@ export const AhirNavigator: React.FC = () => {
     }
   };
 
+  const handleCikisYap = async () => {
+    try {
+      await signOut(auth);
+    } catch {
+      Alert.alert('Hata', 'Çıkış yapılırken bir sorun oluştu.');
+    }
+  };
+
   if (authLoading || (user && dataLoading)) {
     return (
       <View style={styles.loadingContainer}>
@@ -115,64 +228,28 @@ export const AhirNavigator: React.FC = () => {
     return <GirisScreen />;
   }
 
-  const Sekmeler = () => (
-    <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: '#0f766e',
-        tabBarInactiveTintColor: '#64748b',
-        tabBarStyle: {
-          backgroundColor: koyuTema ? '#1e293b' : '#ffffff',
-          borderTopColor: koyuTema ? '#334155' : '#e2e8f0',
-        },
-      }}
-    >
-      <Tab.Screen name="HayvanlarSekmesi" options={{ title: 'Hayvanlar' }}>
-        {() => (
-          <HayvanListesiScreen
-            hayvanlar={hayvanlar}
-            onHayvanEkle={handleHayvanEkle}
-            koyuTema={koyuTema}
-          />
-        )}
-      </Tab.Screen>
-      <Tab.Screen name="AsiTakibiSekmesi" options={{ title: 'Aşı Takibi' }}>
-        {() => (
-          <AsiTakibiScreen
-            asilar={asilar}
-            onAsiDegistir={handleAsiDegistir}
-            koyuTema={koyuTema}
-          />
-        )}
-      </Tab.Screen>
-      <Tab.Screen name="RaporlarSekmesi" options={{ title: 'Raporlar' }}>
-        {() => <RaporlarScreen hayvanlar={hayvanlar} asilar={asilar} koyuTema={koyuTema} />}
-      </Tab.Screen>
-      <Tab.Screen name="AyarlarSekmesi" options={{ title: 'Ayarlar' }}>
-        {() => (
-          <AyarlarScreen
-            koyuTema={koyuTema}
-            onKoyuTemaDegistir={setKoyuTema}
-            hatirlaticiAktif={hatirlaticiAktif}
-            onHatirlaticiDegistir={setHatirlaticiAktif}
-          />
-        )}
-      </Tab.Screen>
-    </Tab.Navigator>
-  );
-
   return (
     <NavigationContainer>
       <Stack.Navigator>
-        <Stack.Screen
-          name="AnaSekmeler"
-          component={Sekmeler}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="HayvanDetay"
-          options={{ title: 'Hayvan Detayı' }}
-        >
+        <Stack.Screen name="AnaSekmeler" options={{ headerShown: false }}>
+          {() => (
+            <Sekmeler
+              userId={user.uid}
+              hayvanlar={hayvanlar}
+              asilar={asilar}
+              koyuTema={koyuTema}
+              hatirlaticiAktif={hatirlaticiAktif}
+              onHayvanEkle={handleHayvanEkle}
+              onHayvanSil={handleHayvanSil}
+              onSutKaydet={handleSutKaydet}
+              onAsiDegistir={handleAsiDegistir}
+              onKoyuTemaDegistir={setKoyuTema}
+              onHatirlaticiDegistir={setHatirlaticiAktif}
+              onCikisYap={handleCikisYap}
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="HayvanDetay" options={{ title: 'Hayvan Detayı' }}>
           {() => (
             <HayvanDetayScreen
               hayvanlar={hayvanlar}
@@ -193,4 +270,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#F4F6F8',
   },
-}); 
+});
