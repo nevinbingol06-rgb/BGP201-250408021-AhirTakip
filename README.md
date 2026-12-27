@@ -17,3 +17,8 @@ npx expo start
 2. Sağ üstteki yeşil **Değişiklikleri kaydet...** (`Commit changes...`) butonuna tıkla[cite: 11].
 3. Açılan pencerede **Commit changes** butonuna tekrar tıklayarak onayla.
    * *Doğrulama:* Sayfa yenilendiğinde `README.md` içeriğinin depo ana sayfasında düzenli biçimde göründüğünü kontrol et[cite: 11].
+
+
+## Demo Video
+
+[PureScan Demo Videosunu İzle (Google Drive)](https://drive.google.com/file/d/1kp2fUh31h_WViL7Vh7LqxheOWpAk8ehF/view?usp=drive_link)
