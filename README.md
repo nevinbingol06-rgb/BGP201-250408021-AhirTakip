@@ -27,6 +27,22 @@ Küçük ve orta ölçekli işletmelerde hayvan kayıtlarını, aşı takvimleri
 - **Harici REST API:** `src/services/api.ts` ve `src/services/ilacApiService.ts` üzerinden asenkron `fetch`/`axios` veri çekme (yükleniyor ve hata durumları yönetimiyle)
 - **Cihaz Donanımı:** Kamera / galeri ve barkod tarama izin yönetimi
 
+## Ekran Görüntüleri
+
+| Giriş / Kayıt | Hayvan Listesi | Hayvan Detay |
+| :---: | :---: | :---: |
+| ![Giriş](docs/01-giris.png) | ![Hayvan Listesi](docs/02-hayvan-listesi.png) | ![Hayvan Detay](docs/03-hayvan-detay.png) |
+
+| Aşı Takibi | İlaç Barkod / Rehber |
+| :---: | :---: |
+| ![Aşı Takibi](docs/04-asi-takibi.png) | ![İlaç Barkod](docs/05-ilac-barkod.png) |
+
+## Demo Videosu
+[Ahır_Takip Demo Videosunu İzle (Google Drive)](https://drive.google.com/file/d/1kp2fUh31h_WViL7Vh7LqxheOWpAk8ehF/view?usp=drive_link)
+
+## Yapay Zekâ Kullanım Beyanı
+Bu projenin geliştirme sürecinde dokümantasyon düzenleme, hata ayıklama fikirleri ve kod yapısının yönergeye uygunluğunu kontrol etme amacıyla yapay zekâ araçlarından (Gemini) yardımcı olarak faydalanılmıştır. Uygulamadaki tüm dosyalar öğrenci tarafından incelenmiş, test edilmiş ve canlı sunumda açıklanabilir durumdadır.
+
 ## Kurulum ve Çalıştırma
 ```bash
 git clone [https://github.com/nevinbingol06-rgb/BGP201-250408021-AhirTakip.git](https://github.com/nevinbingol06-rgb/BGP201-250408021-AhirTakip.git)
