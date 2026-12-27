@@ -8,6 +8,11 @@ BGP 201 Mobil Programlama dersi kapsamında React Native ve Expo kullanılarak g
 - **Raporlar:** Sürü ve sağlık durumuna ait özet istatistikler
 - **Ayarlar:** Uygulama ve bildirim tercihleri
 
+
+## Demo Video
+
+[Ahır_Takip Demo Videosunu İzle (Google Drive)](https://drive.google.com/file/d/1kp2fUh31h_WViL7Vh7LqxheOWpAk8ehF/view?usp=drive_link)
+
 ## Kurulum ve Çalıştırma
 ```bash
 npm install
@@ -19,6 +24,4 @@ npx expo start
    * *Doğrulama:* Sayfa yenilendiğinde `README.md` içeriğinin depo ana sayfasında düzenli biçimde göründüğünü kontrol et[cite: 11].
 
 
-## Demo Video
 
-[PureScan Demo Videosunu İzle (Google Drive)](https://drive.google.com/file/d/1kp2fUh31h_WViL7Vh7LqxheOWpAk8ehF/view?usp=drive_link)
