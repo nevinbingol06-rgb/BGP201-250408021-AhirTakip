@@ -9,6 +9,10 @@ import {
 import { BASLANGIC_ASILAR, BASLANGIC_HAYVANLAR } from '../data/ahirVerileri';
 import { AsiKaydi, Hayvan, SaglikDurumu, SutKaydi, SutOzeti } from '../types/ahir';
 import { db } from './firebase';
+import {
+  barkodFirestoreDocIdOlustur,
+  IlacBarkodKaydi,
+} from './ilacBarkodService';
 
 function hayvanlarCollection(userId: string) {
   return collection(db, 'users', userId, 'hayvanlar');
@@ -18,12 +22,30 @@ function asilarCollection(userId: string) {
   return collection(db, 'users', userId, 'asilar');
 }
 
-function undefinedAlanlariTemizle(nesne: object): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(nesne as Record<string, unknown>).filter(
-      ([, deger]) => deger !== undefined
-    )
-  );
+function ilacBarkodlariCollection(userId: string) {
+  return collection(db, 'users', userId, 'ilacBarkodlari');
+}
+
+function degeriTemizle(deger: unknown): unknown {
+  if (Array.isArray(deger)) {
+    return deger
+      .filter((eleman) => eleman !== undefined)
+      .map((eleman) => degeriTemizle(eleman));
+  }
+  if (deger !== null && typeof deger === 'object') {
+    const temizNesne: Record<string, unknown> = {};
+    for (const [anahtar, altDeger] of Object.entries(deger as Record<string, unknown>)) {
+      if (altDeger !== undefined) {
+        temizNesne[anahtar] = degeriTemizle(altDeger);
+      }
+    }
+    return temizNesne;
+  }
+  return deger;
+}
+
+export function undefinedAlanlariTemizle(nesne: object): Record<string, unknown> {
+  return degeriTemizle(nesne) as Record<string, unknown>;
 }
 
 export function bugununTarihAnahtari(date: Date = new Date()): string {
@@ -230,6 +252,87 @@ export async function asiTamamlandiDegistir(
 
 export async function asiSil(userId: string, asiId: string): Promise<void> {
   const docRef = doc(db, 'users', userId, 'asilar', asiId);
+  await deleteDoc(docRef);
+}
+
+export async function ilacBarkodlariniGetir(
+  userId: string
+): Promise<IlacBarkodKaydi[]> {
+  const snapshot = await getDocs(ilacBarkodlariCollection(userId));
+  return snapshot.docs
+    .map((docSnap) => {
+      const data = docSnap.data() as Partial<IlacBarkodKaydi>;
+      if (!data.barkod) return null;
+      const kayit: IlacBarkodKaydi = {
+        id: docSnap.id,
+        barkod: String(data.barkod),
+        ilacAdi: data.ilacAdi ? String(data.ilacAdi) : `İlaç (${data.barkod})`,
+        adet: typeof data.adet === 'number' && Number.isFinite(data.adet) ? data.adet : 0,
+        guncellemeTarihi: data.guncellemeTarihi
+          ? String(data.guncellemeTarihi)
+          : new Date().toISOString(),
+      };
+      if (typeof data.barkodTipi === 'string' && data.barkodTipi.trim()) {
+        kayit.barkodTipi = data.barkodTipi;
+      }
+      if (typeof data.kullanimAlani === 'string' && data.kullanimAlani.trim()) {
+        kayit.kullanimAlani = data.kullanimAlani;
+      }
+      if (
+        typeof data.yanEtkilerVeUyarilar === 'string' &&
+        data.yanEtkilerVeUyarilar.trim()
+      ) {
+        kayit.yanEtkilerVeUyarilar = data.yanEtkilerVeUyarilar;
+      }
+      if (typeof data.etArinmaSuresi === 'string' && data.etArinmaSuresi.trim()) {
+        kayit.etArinmaSuresi = data.etArinmaSuresi;
+      }
+      if (typeof data.sutArinmaSuresi === 'string' && data.sutArinmaSuresi.trim()) {
+        kayit.sutArinmaSuresi = data.sutArinmaSuresi;
+      }
+      if (
+        typeof data.kontrendikasyonlar === 'string' &&
+        data.kontrendikasyonlar.trim()
+      ) {
+        kayit.kontrendikasyonlar = data.kontrendikasyonlar;
+      }
+      return kayit;
+    })
+    .filter((k): k is IlacBarkodKaydi => k !== null)
+    .sort((a, b) => b.guncellemeTarihi.localeCompare(a.guncellemeTarihi));
+}
+
+export async function ilacBarkodFirestoreKaydet(
+  userId: string,
+  kayit: IlacBarkodKaydi
+): Promise<IlacBarkodKaydi> {
+  const docId = barkodFirestoreDocIdOlustur(kayit.barkod);
+  const docRef = doc(db, 'users', userId, 'ilacBarkodlari', docId);
+  const kayitVerisi = undefinedAlanlariTemizle({
+    barkod: kayit.barkod,
+    ilacAdi: kayit.ilacAdi,
+    adet: Number.isFinite(kayit.adet) ? Math.floor(kayit.adet) : 0,
+    guncellemeTarihi: kayit.guncellemeTarihi || new Date().toISOString(),
+    barkodTipi: kayit.barkodTipi ?? null,
+    kullanimAlani: kayit.kullanimAlani ?? null,
+    yanEtkilerVeUyarilar: kayit.yanEtkilerVeUyarilar ?? null,
+    etArinmaSuresi: kayit.etArinmaSuresi ?? null,
+    sutArinmaSuresi: kayit.sutArinmaSuresi ?? null,
+    kontrendikasyonlar: kayit.kontrendikasyonlar ?? null,
+  });
+
+  await setDoc(docRef, kayitVerisi, { merge: true });
+  return {
+    ...kayit,
+    id: docId,
+  };
+}
+
+export async function ilacBarkodSil(
+  userId: string,
+  kayitId: string
+): Promise<void> {
+  const docRef = doc(db, 'users', userId, 'ilacBarkodlari', kayitId);
   await deleteDoc(docRef);
 }
 

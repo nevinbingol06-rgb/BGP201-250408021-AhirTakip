@@ -348,7 +348,7 @@ export const HayvanListesiScreen: React.FC<Props> = ({
           </Pressable>
         </View>
 
-        {barkodPanelAcik && <IlacBarkodPaneli koyuTema={koyuTema} />}
+        {barkodPanelAcik && <IlacBarkodPaneli koyuTema={koyuTema} userId={userId} />}
         {yemPanelAcik && <YemSayaciPaneli koyuTema={koyuTema} />}
 
         {basariMesaji && (
