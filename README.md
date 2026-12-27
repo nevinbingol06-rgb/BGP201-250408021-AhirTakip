@@ -11,7 +11,7 @@ BGP 201 Mobil Programlama dersi kapsamında React Native ve Expo kullanılarak g
 
 ## Demo Video
 
-[Ahır_Takip Demo Videosunu İzle (Google Drive)](https://drive.google.com/file/d/1kp2fUh31h_WViL7Vh7LqxheOWpAk8ehF/view?usp=drive_link)
+[Ahır_Takip Demo Videosunu İzle (Google Drive)](https://drive.google.com/file/d/1kp2fUh31h_WViL7Vh7LqxheOWpAk8ehF/view?usp=drive_link) 
 
 ## Kurulum ve Çalıştırma
 ```bash
