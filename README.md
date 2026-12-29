@@ -49,3 +49,4 @@ git clone [https://github.com/nevinbingol06-rgb/BGP201-250408021-AhirTakip.git](
 cd BGP201-250408021-AhirTakip
 npm install
 npx expo start
+[BGP201-250408021-AhirTakip-Sunum (1).pdf](https://github.com/user-attachments/files/36979462/BGP201-250408021-AhirTakip-Sunum.1.pdf)
